@@ -1,0 +1,14 @@
+.DS_Store
+.build/
+dist/
+*.app/
+*.zip
+*.sqlite*
+*.db
+*.db-*
+Rolls/
+Importing/
+Recently Removed/
+.env*
+*.p12
+*.mobileprovision
