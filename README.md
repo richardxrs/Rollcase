@@ -1,21 +1,36 @@
 # Rollcase for Mac
 
-Rollcase is an offline 35mm film library for Apple silicon. It uses AppKit and an embedded WebKit view, with a Swift and SQLite archive.
+Browse your 35mm scans one roll at a time. Rollcase keeps your originals, notes and favorites on your Mac and works offline.
+
+**[Download Rollcase for Apple silicon](https://github.com/richardxrs/Rollcase/releases/latest/download/Rollcase.zip)** · macOS 13 or later · [Build from source](#building-from-source)
+
+![The canister carousel centered on Kodak Gold 200, with a film leader peeking out](docs/shelf.jpg)
+
+## From roll to frame
+
+Scroll through the canisters and the nearest roll snaps into place when you stop. Press **Enter** to pull out the film. The arrow keys advance one frame at a time, and **Escape** winds the film back in.
+
+![Three numbered frames of neon signs and taxis at night on the Kodak Ektar 100 demo strip](docs/filmstrip.jpg)
+
+Press **F** to favorite a shot. Open the contact sheet with **⌘K** to compare frames and export a numbered JPEG like this one.
+
+![A contact sheet of 12 street and landscape photographs with frame 4 marked as a favorite](docs/contact-sheet.jpg)
+
+*The previews use [Unsplash demo photographs](Resources/gallery.js) with fictional roll details. Select a photo credit in the viewer to visit the original on Unsplash.*
 
 ## Get started
 
-Download the Apple silicon build from [Releases](https://github.com/richardxrs/Rollcase/releases/latest), or build from source below. Unzip `Rollcase.zip` and drag `Rollcase.app` to Applications. This is an ad hoc signed local build without Apple notarization. Rollcase works offline. Optional sample credits open Unsplash in your browser.
+Unzip `Rollcase.zip` and drag `Rollcase.app` to Applications. The [release build](https://github.com/richardxrs/Rollcase/releases/latest) is signed locally and has no Apple notarization.
 
 Choose Import roll or press ⌘I. Click Browse stocks to see 31 canister illustrations or enter a custom film stock. Add the details you want and select scans. JPEG, PNG, WebP, TIFF and HEIC are supported. Natural filename order places frame 2 before frame 10. Complete imports appear on the shelf.
 
-Scroll smoothly, or press the arrow keys for individual steps. Press Enter to open a roll or frame. Click an enlarged image to zoom and drag to pan. Press Escape to go back or rewind. Use the … control on an imported roll to edit its name, film stock, camera, lens, location, date, development and notes.
+Press Enter to open a frame. Click an enlarged image to zoom and drag to pan. Use the … control on an imported roll to edit its name, film stock, camera, lens, location, date, development and notes.
 
-- Press F to mark the current frame as a favorite. The library heart or ⌘L opens favorite frames within the visible rolls.
+- The library heart or ⌘L opens favorite frames within the visible rolls.
 - Press ⌘F on the shelf to search and filter. Combine film stock, location and camera or search names and notes.
-- Press ⌘K inside a roll for the contact sheet. Click a frame to enlarge it. Save JPEG exports the numbered sheet.
 - Press ⌘D for the darkroom theme. The question mark or ⌘, opens settings, including sound and sample visibility. Close a sample roll before hiding the samples.
 
-The sample roll details are fictional. Their photographs are credited in the viewer and in Resources/gallery.js. Mechanical sounds use short macOS effects available on the host, so they may vary by operating system version.
+Mechanical sounds use short macOS effects, so they may vary by operating system version.
 
 ## Your archive
 
