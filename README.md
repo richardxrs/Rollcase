@@ -1,73 +1,72 @@
-# Rollcase for Mac
+# Rollcase Metal Preview
 
-Browse your 35mm scans one roll at a time. Rollcase keeps your originals, notes and favorites on your Mac and works offline.
+Browse 35mm scans one roll at a time on Apple silicon, macOS 13 or later. This branch builds a standalone Rust app with a native Metal renderer, AppKit windows and controls, and an offline photo library.
 
-**[Download Rollcase for Apple silicon](https://github.com/richardxrs/Rollcase/releases/latest/download/Rollcase.zip)** · macOS 13 or later · [Build from source](#building-from-source)
+**This is an alpha preview.** It opens with seven sample rolls. You can try the full browsing experience without importing a single photo. It uses its own app identifier and local catalogue. It never searches for, migrates or syncs with your Rollcase 1.0 library.
 
-![The canister carousel centered on Kodak Gold 200, with a film leader peeking out](docs/shelf.jpg)
+![The carousel centered on Kodak Gold 200 with a film leader extending to the right](docs/shelf.png)
 
 ## From roll to frame
 
-Scroll through the canisters and the nearest roll snaps into place when you stop. Press **Enter** to pull out the film. The arrow keys advance one frame at a time, and **Escape** winds the film back in.
+Scroll or drag through the canisters. When you stop, the nearest roll settles into place. Press **Return** to pull out the film. Move along the strip with the arrow keys, click a frame to enlarge it, then click the photo to zoom and drag to pan. **Escape** backs out of the viewer and rewinds the strip.
 
-![Three numbered frames of neon signs and taxis at night on the Kodak Ektar 100 demo strip](docs/filmstrip.jpg)
+![Kodak Ektar 100 filmstrip with numbered night scenes](docs/filmstrip.png)
 
-Press **F** to favorite a shot. Open the contact sheet with **⌘K** to compare frames and export a numbered JPEG like this one.
+| Shortcut | Action |
+| --- | --- |
+| ← / → | Step one roll or frame at a time |
+| Return / Space | Open the selected roll, open a frame or toggle zoom |
+| Esc | Close a panel, exit the viewer or rewind the roll |
+| F | Toggle a favorite on the current frame |
+| ⌘K | Compare the roll on a contact sheet and save a numbered JPEG |
+| ⌘L | Show favorite frames from the visible rolls |
+| ⌘F | Search names and notes or filter by stock, camera and location |
+| ⌘I | Import a roll from the shelf |
+| ⌘D | Toggle darkroom mode |
+| ⌘, | Adjust mechanical sounds, darkroom mode and sample visibility |
 
-![A contact sheet of 12 street and landscape photographs with frame 4 marked as a favorite](docs/contact-sheet.jpg)
+![The canister carousel under the darkroom safelight](docs/darkroom.png)
 
-*The previews use [Unsplash demo photographs](Resources/gallery.js) with fictional roll details. Select a photo credit in the viewer to visit the original on Unsplash.*
+The reference renders above and the [example contact sheet](docs/contact-sheet.jpg) use bundled [Unsplash photographs](Resources/samples.tsv) with fictional roll details. The credit below each sample photo links to its original. The mechanical effects use macOS sounds and can vary between OS versions.
 
-## Get started
+## Import and storage
 
-Unzip `Rollcase.zip` and drag `Rollcase.app` to Applications. The [release build](https://github.com/richardxrs/Rollcase/releases/latest) is signed locally and has no Apple notarization.
+Choose **Import roll**, pick one of 31 illustrated stocks or type a custom name. Select or drop JPEG, PNG, WebP, TIFF or HEIC/HEIF scans in the import window. Natural filename order puts frame 2 before frame 10. The **…** button on an imported strip opens its name, stock, camera, lens, location, date, development and notes.
 
-Choose Import roll or press ⌘I. Click Browse stocks to see 31 canister illustrations or enter a custom film stock. Add the details you want and select scans. JPEG, PNG, WebP, TIFF and HEIC are supported. Natural filename order places frame 2 before frame 10. Complete imports appear on the shelf.
+The preview uses `studio.rollcase.metalpreview` and stores its data in `~/Library/Application Support/Rollcase Metal Preview/`. Choose **Rollcase Metal Preview → Show Preview Library in Finder** to locate it.
 
-Press Enter to open a frame. Click an enlarged image to zoom and drag to pan. Use the … control on an imported roll to edit its name, film stock, camera, lens, location, date, development and notes.
+- Imports copy original bytes and record the original filenames in each roll’s `Roll.json`. A roll appears on the shelf after all its scans have been prepared.
+- Browsing uses previews up to 1,024 pixels. TIFF and HEIC/HEIF also get oriented display copies up to 5,200 pixels. The viewer requests up to 2,560 pixels normally and up to 5,200 when zoomed or in a large window.
+- A local SQLite catalogue holds metadata, favorites and preferences. Confirming removal moves a roll into the preview’s **Recently Removed** folder. To recover scans, reimport the numbered originals and skip the preview and display JPEGs.
+- Quit the preview before backing up the entire folder. Keep independent backups of your originals. There is no cloud upload or automatic backup.
 
-- The library heart or ⌘L opens favorite frames within the visible rolls.
-- Press ⌘F on the shelf to search and filter. Combine film stock, location and camera or search names and notes.
-- Press ⌘D for the darkroom theme. The question mark or ⌘, opens settings, including sound and sample visibility. Close a sample roll before hiding the samples.
+## Build and test
 
-Mechanical sounds use short macOS effects, so they may vary by operating system version.
-
-## Your archive
-
-Rollcase stores its database, original scans and previews in ~/Library/Application Support/Rollcase. Use Rollcase → Show Library in Finder to locate it. Keep the contents together. Quit the app before backing up or restoring that folder. Keep independent backups of your scans. There is no automatic cloud upload or backup.
-
-While browsing, Rollcase uses local previews. The viewer opens originals for JPEG, PNG and WebP, and an orientation-corrected JPEG display copy of up to 5200 pixels for TIFF and HEIC. All imported originals are retained without re-encoding. Each roll folder contains Roll.json with original filenames. Removing a roll moves its files to Recently Removed. To bring scans back, import the numbered originals in that folder, omitting preview and display JPEGs.
-
-The prototype in Firefox has its own database. Reimport the original scans into the Mac app if needed. The two versions do not sync.
-
-## Building from source
-
-Build on an Apple silicon Mac with the Xcode Command Line Tools. The deployment target is macOS 13. The build uses Swift, AppKit, WebKit, AVFoundation, Image I/O and SQLite from macOS. No package manager or web server is needed.
-
-~~~sh
-bash build.sh
-~~~
-
-The build creates a signed archive in dist/Rollcase.zip, checks the signature of a freshly extracted copy and cleans up the temporary app bundles. To install an update, quit the running app and replace the copy in Applications. The library lives outside the app bundle.
-
-### Tests
-
-Run the archive and scrolling tests with Node.js and the Xcode Command Line Tools installed.
+Use an Apple silicon Mac with Xcode Command Line Tools and a current stable Rust toolchain. The project uses the Rust standard library and macOS frameworks with no third-party crates. The Metal shaders are embedded and compile on the device.
 
 ~~~sh
 bash test.sh
+bash build.sh
 ~~~
 
-The optional WebKit smoke test needs a graphical session with access to macOS WebKit services.
+The build creates `dist/Rollcase-Metal-Preview.zip`, verifies the signature after extraction and removes temporary app bundles. Unzip it and open **Rollcase Metal Preview.app** to try it alongside Rollcase 1.0. It is signed locally and has no Apple notarization. Nothing installs automatically.
+
+For development, run `cargo run --locked --offline --release` from the repository root. The development executable shares the preview catalogue. Run one copy at a time.
+
+The tests use bundled samples and temporary catalogues. They cover navigation, timing, archive isolation, imports and removal, favorites, responsive layouts, texture loading and a synthetic 10,000-roll shelf. The snapshot check renders the same scene offscreen with Core Graphics and writes reference images and a JPEG export under `.build/reference/`. To exercise the Metal pipeline offscreen too, use a graphical session with access to a Metal device.
 
 ~~~sh
-bash test-web.sh
+bash test.sh --gpu
+cargo fmt --all -- --check
+cargo clippy --offline --locked --all-targets -- -D warnings
 ~~~
 
-### Project layout
+## Implementation
 
-- main.swift creates the app window and menus.
-- Archive.swift manages SQLite, original scans, previews and safe removal.
-- Host.swift connects the WebKit interface to the archive, file dialogs and audio.
-- Resources contains the interface and bundled demonstration photographs.
-- Tests covers storage, carousel navigation, the filmstrip and the embedded web view.
+- [AppKit integration](src/app.rs) owns the window, menus, native fields and input routing. The drawing loop pauses when the scene is idle.
+- [Motion](src/motion.rs) separates continuous scrolling from arrow steps. The wheel settles after 125 ms of quiet and snaps over 185 ms. The leader opens over 990 ms. Rewind travel depends on the current frame and ends with a 690 ms retraction.
+- [Rendering](src/render.rs) prepares nearby textures in the background and batches draws through [Metal](src/metal.rs) and [the shaders](src/quad.metal). The texture cache targets 56 MiB, with visible textures retained. Only one large scan decodes at a time.
+- [Canister artwork](src/art.rs) projects the [stock labels](Resources/labels.txt) onto cylinders. [Audio](src/audio.rs) schedules the winding, rewind and step sounds.
+- [Storage](src/archive.rs) stages imports and manages the preview catalogue. [Image I/O](src/bitmap.rs) handles orientation, decoding and export.
+
+Frame rate and total memory use have yet to be benchmarked against 1.0.

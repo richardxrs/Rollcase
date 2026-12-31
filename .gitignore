@@ -12,3 +12,4 @@ Recently Removed/
 .env*
 *.p12
 *.mobileprovision
+target/

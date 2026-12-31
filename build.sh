@@ -1,33 +1,25 @@
 #!/bin/bash
+# Produces only a ZIP. Never installs, replaces or opens an existing app.
 set -euo pipefail
 cd "$(dirname "$0")"
-out="$PWD/dist"
-work="$PWD/.build"
-mkdir -p "$work/cache" "$out"
-build=$(mktemp -d "$work/rollcase-XXXXXX")
-# Leave only a ZIP. Spotlight can discover even a verification copy of an .app.
-cleanup() {
-  if [[ -n "$build" && "$build" == "$work"/rollcase-* ]]; then
-    rm -rf -- "$build"
-  fi
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
-icon="$build/Rollcase.iconset"
-app="$build/Rollcase.app"
-mkdir -p "$icon" "$app/Contents/MacOS"
-flags=(-swift-version 5 -target arm64-apple-macosx13.0 -module-cache-path "$work/cache")
-swiftc "${flags[@]}" Icon.swift -o "$build/icon"
-"$build/icon" "$icon"
-cp Info.plist "$app/Contents/Info.plist"
-cp -R Resources "$app/Contents/Resources"
-cp "$icon/Rollcase.icns" "$app/Contents/Resources/Rollcase.icns"
-swiftc "${flags[@]}" -O Archive.swift Host.swift main.swift -o "$app/Contents/MacOS/Rollcase"
+export MACOSX_DEPLOYMENT_TARGET=13.0
+[ "$(uname -m)" = arm64 ] || { echo "Build on Apple silicon" >&2; exit 1; }
+cargo build --release --locked --offline
+mkdir -p .build dist
+stage=$(mktemp -d "$PWD/.build/package-XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+name="Rollcase Metal Preview.app"
+app="$stage/$name"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp target/release/rollcase-metal "$app/Contents/MacOS/"
+cp Info.plist "$app/Contents/"
+cp Resources/Rollcase.icns "$app/Contents/Resources/"
+cp -R Resources/photos "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
-codesign --verify --deep --strict --verbose=2 "$app"
-ditto -c -k --keepParent "$app" "$build/Rollcase.zip"
-ditto -x -k "$build/Rollcase.zip" "$build/verification"
-codesign --verify --deep --strict "$build/verification/Rollcase.app"
-mv -f "$build/Rollcase.zip" "$out/Rollcase.zip"
-echo "Verified $out/Rollcase.zip"
+codesign --verify --deep --strict "$app"
+ditto -c -k --keepParent "$app" "$stage/preview.zip"
+ditto -x -k "$stage/preview.zip" "$stage/verify"
+codesign --verify --deep --strict "$stage/verify/$name"
+mv "$stage/preview.zip" dist/Rollcase-Metal-Preview.zip
+echo "Verified dist/Rollcase-Metal-Preview.zip"
