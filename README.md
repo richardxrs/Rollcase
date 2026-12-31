@@ -1,8 +1,12 @@
-# Rollcase Metal Preview
+# Rollcase
 
-Browse 35mm scans one roll at a time on Apple silicon, macOS 13 or later. This branch builds a standalone Rust app with a native Metal renderer, AppKit windows and controls, and an offline photo library.
+Browse 35mm scans one roll at a time. Rollcase 2.0.0 is a standalone Mac app built with Rust, Metal and AppKit. Your photos stay on your Mac.
 
-**This is an alpha preview.** It opens with seven sample rolls. You can try the full browsing experience without importing a single photo. It uses its own app identifier and local catalogue. It never searches for, migrates or syncs with your Rollcase 1.0 library.
+**[Download Rollcase 2.0.0 for Mac](https://github.com/richardxrs/Rollcase/releases/download/v2.0.0/Rollcase-2.0.0.zip)** · Apple silicon · macOS 13 or later
+
+Unzip the download and open **Rollcase Metal Preview.app**. The app is locally signed and has no Apple notarization, so macOS may block it on first launch.
+
+**Upgrading from 1.0** — Keep your original app to browse your existing rolls. Version 2.0 starts with seven sample rolls and saves imports to a separate library. It never searches for, migrates or syncs with your 1.0 library.
 
 ![The carousel centered on Kodak Gold 200 with a film leader extending to the right](docs/shelf.png)
 
@@ -33,7 +37,7 @@ The reference renders above and the [example contact sheet](docs/contact-sheet.j
 
 Choose **Import roll**, pick one of 31 illustrated stocks or type a custom name. Select or drop JPEG, PNG, WebP, TIFF or HEIC/HEIF scans in the import window. Natural filename order puts frame 2 before frame 10. The **…** button on an imported strip opens its name, stock, camera, lens, location, date, development and notes.
 
-The preview uses `studio.rollcase.metalpreview` and stores its data in `~/Library/Application Support/Rollcase Metal Preview/`. Choose **Rollcase Metal Preview → Show Preview Library in Finder** to locate it.
+Rollcase 2.0 uses `studio.rollcase.metalpreview` and stores its data in `~/Library/Application Support/Rollcase Metal Preview/`. Choose **Rollcase Metal Preview → Show Preview Library in Finder** to locate it.
 
 - Imports copy original bytes and record the original filenames in each roll’s `Roll.json`. A roll appears on the shelf after all its scans have been prepared.
 - Browsing uses previews up to 1,024 pixels. TIFF and HEIC/HEIF also get oriented display copies up to 5,200 pixels. The viewer requests up to 2,560 pixels normally and up to 5,200 when zoomed or in a large window.
@@ -49,7 +53,7 @@ bash test.sh
 bash build.sh
 ~~~
 
-The build creates `dist/Rollcase-Metal-Preview.zip`, verifies the signature after extraction and removes temporary app bundles. Unzip it and open **Rollcase Metal Preview.app** to try it alongside Rollcase 1.0. It is signed locally and has no Apple notarization. Nothing installs automatically.
+The build creates `dist/Rollcase-2.0.0.zip`, verifies the signature after extraction and removes temporary app bundles. Nothing installs automatically.
 
 For development, run `cargo run --locked --offline --release` from the repository root. The development executable shares the preview catalogue. Run one copy at a time.
 
