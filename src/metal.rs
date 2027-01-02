@@ -136,6 +136,7 @@ impl Metal {
             self.encode(pass, drawable, instances);
         }
     }
+    #[cfg(any(test, feature = "qa"))]
     pub fn offscreen(
         &self,
         w: usize,

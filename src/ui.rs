@@ -247,6 +247,7 @@ impl Browser {
                 ("more", A::Edit),
                 (if on { "filled" } else { "heart" }, A::Star),
                 ("grid", A::Sheet),
+                ("trash", A::Delete),
             ]
             .into_iter()
             .enumerate()
@@ -263,7 +264,11 @@ impl Browser {
                     s,
                     v,
                     center(x, cy, 19., 19.),
-                    if a == A::Star && on { t.orange } else { t.ink },
+                    if (a == A::Star && on) || (a == A::Delete && self.hover == a) {
+                        t.orange
+                    } else {
+                        t.ink
+                    },
                 );
                 self.hits.push((r, a))
             }
@@ -319,6 +324,20 @@ impl Browser {
                 14.,
                 t.grey,
             )
+        }
+        if self.strip.is_none() && !self.visible.is_empty() {
+            let r = center(right - 104., y, 36., 36.);
+            icon(
+                s,
+                "trash",
+                r.inset(7.5),
+                if self.hover == A::Delete {
+                    t.orange
+                } else {
+                    t.grey
+                },
+            );
+            self.hits.push((r, A::Delete));
         }
         for (i, (v, a)) in [
             ("help", A::Help),
@@ -452,31 +471,56 @@ impl Browser {
     }
     fn paint_grid(&mut self, s: &mut Scene, t: Theme) {
         if self.visible.is_empty() {
-            let filtered = self.filters.iter().any(|s| !s.is_empty());
-            s.text(
-                if filtered {
-                    "No matching rolls"
-                } else {
-                    "Your shelf is empty"
-                },
-                center(s.w * 0.5, s.h * 0.44, s.w, 44.),
-                26.,
-                t.ink,
-                BOLD,
-                0.5,
-                -1.,
-            );
+            self.grid_scroll = 0.;
+            self.limit = 0.;
+            let filtered = self.filters.iter().any(|v| !v.is_empty());
+            let x = s.w * 0.5;
+            let y = s.h * 0.5;
             if filtered {
-                let r = center(s.w * 0.5, s.h * 0.44 + 55., 156., 44.);
+                s.text(
+                    "No matching rolls",
+                    center(x, y - 32., s.w, 44.),
+                    26.,
+                    t.ink,
+                    BOLD,
+                    0.5,
+                    -1.,
+                );
+                let r = center(x, y + 23., 156., 44.);
                 button(s, t, r, "Clear filters", true, false);
-                self.hits.push((r, A::Clear))
+                self.hits.push((r, A::Clear));
             } else {
+                // The perforated leader is an illustration, never a selectable roll.
+                let leader = center(x, y - 77., 124., 75.);
+                s.fill(leader, if self.dark { 0x6b4034ff } else { 0x3d2b23ff }, 7.);
+                for i in 0..9 {
+                    for edge in [leader.y + 7., leader.y + leader.h - 7.] {
+                        s.fill(
+                            center(leader.x + 10. + i as f64 * 13., edge, 6.5, 5.),
+                            t.paper,
+                            1.,
+                        );
+                    }
+                }
+                icon(s, "logo", center(x, y - 77., 36., 36.), t.orange);
+                s.text(
+                    "Your shelf is empty",
+                    center(x, y + 4., s.w, 42.),
+                    30.,
+                    t.ink,
+                    BOLD,
+                    0.5,
+                    -1.,
+                );
                 s.label(
-                    "Import a 35mm roll to start your collection.",
-                    center(s.w * 0.5, s.h * 0.44 + 39., s.w, 24.),
-                    16.,
+                    "Choose your film stock and add scans from your Mac.",
+                    center(x, y + 39., s.w, 24.),
+                    15.,
                     t.grey,
-                )
+                );
+                let r = center(x, y + 94., 200., 44.);
+                button(s, t, r, "Import your first roll", true, false);
+                self.hits.push((r, A::Import));
             }
             return;
         }
@@ -504,7 +548,7 @@ impl Browser {
                 continue;
             }
             let action = A::Card(i);
-            let over = self.hover == action;
+            let over = self.hover == action || self.hover == A::DeleteCard(i);
             let x = r.center().0;
             let hover_color = if self.dark { t.hover } else { 0xeae9e2ff };
             s.fill(r, if over { hover_color } else { t.surface }, 20.);
@@ -544,7 +588,23 @@ impl Browser {
                 14.,
                 t.grey,
             );
-            self.hits.push((r.intersect(s.clip), action))
+            self.hits.push((r.intersect(s.clip), action));
+            let trash = center(r.x + r.w - 25., r.y + 25., 34., 34.);
+            let delete = A::DeleteCard(i);
+            let highlighted = self.hover == delete;
+            if highlighted {
+                s.fill(trash, t.panel, 17.);
+            }
+            icon(
+                s,
+                "trash",
+                trash.inset(8.),
+                if highlighted { t.orange } else { t.grey },
+            );
+            let hit = trash.intersect(s.clip);
+            if hit.h > 0. {
+                self.hits.push((hit, delete));
+            }
         }
         s.clip = clip
     }
@@ -874,9 +934,7 @@ impl Browser {
         } else {
             let k = z.progress(self.now);
             let scale = z.scale * (0.42 + 0.58 * k);
-            let max = if roll.demo {
-                1024
-            } else if z.scale > 1. || area.w > 1280. || area.h > 1280. {
+            let max = if z.scale > 1. || area.w > 1280. || area.h > 1280. {
                 5200
             } else {
                 2560
@@ -928,20 +986,7 @@ impl Browser {
             0.,
         );
         let cap = center(w * 0.5, h * 0.95 + 11., w * 0.78, 20.);
-        s.label(
-            if roll.demo {
-                "Sample photo · Unsplash"
-            } else {
-                &photo.name
-            },
-            cap,
-            13.,
-            0xbebdb9ff,
-        );
-        if roll.demo {
-            self.hits
-                .push((center(w * 0.5, h * 0.95 + 11., 174., 22.), A::Credit))
-        }
+        s.label(&photo.name, cap, 13., 0xbebdb9ff);
         let on = self.starred(roll, i);
         for (x, y, name, action, disable) in [
             (pad + 23., h * 0.05, "close", A::Back, false),

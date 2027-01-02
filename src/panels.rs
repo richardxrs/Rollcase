@@ -11,16 +11,13 @@ impl Browser {
     pub fn overlay(&mut self, s: &mut Scene, t: Theme) {
         let (w, h) = (s.w, s.h);
         let (width, height, title): (f64, f64, &str) = match self.panel {
-            Panel::Settings => (480., 570., "Using Rollcase"),
+            Panel::Settings => (480., 540., "Using Rollcase"),
+            Panel::Delete { .. } => (464., 280., "Delete roll?"),
             Panel::Details => (
                 580.,
                 610.,
                 if self.editing {
-                    if self.current().demo {
-                        "Sample roll"
-                    } else {
-                        "Roll details"
-                    }
+                    "Roll details"
                 } else {
                     "Import roll"
                 },
@@ -75,6 +72,74 @@ impl Browser {
         icon(s, "close", close.inset(8.), t.ink);
         self.hits.push((close, A::Close));
         match self.panel {
+            Panel::Delete { index, .. } => {
+                let roll = &self.all[self.visible[index]];
+                let art = center(x + 23., top + 105., 45., 70.);
+                s.roll(roll.stock(), art);
+                s.text(
+                    roll.title(),
+                    rect(x + 60., top + 77., ww - 60., 26.),
+                    18.,
+                    t.ink,
+                    BOLD,
+                    0.,
+                    -0.4,
+                );
+                let summary = [
+                    if roll.data[1].is_empty() {
+                        String::new()
+                    } else {
+                        roll.stock().to_string()
+                    },
+                    frame_count(roll.photos.len()),
+                    roll.date(),
+                ]
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .collect::<Vec<_>>()
+                .join("   ·   ");
+                s.normal(
+                    &summary,
+                    rect(x + 60., top + 106., ww - 60., 20.),
+                    14.,
+                    t.grey,
+                );
+                s.normal(
+                    "This roll and its scans will move to Recently Removed.",
+                    rect(x, top + 151., ww, 22.),
+                    15.,
+                    t.ink,
+                );
+                s.normal(
+                    "Your original files outside Rollcase stay untouched.",
+                    rect(x, top + 174., ww, 22.),
+                    14.,
+                    t.grey,
+                );
+                let half = (ww - 12.) * 0.5;
+                let cancel = rect(x, bottom - 68., half, 44.);
+                let delete = rect(right - half, bottom - 68., half, 44.);
+                button(
+                    s,
+                    t,
+                    cancel,
+                    "Cancel",
+                    false,
+                    self.hover == A::Close && cancel.contains(self.pointer.0, self.pointer.1),
+                );
+                s.fill(
+                    delete,
+                    if self.hover == A::ConfirmDelete {
+                        0xa7291dff
+                    } else {
+                        0xc53928ff
+                    },
+                    22.,
+                );
+                s.label("Delete roll", delete, 15., 0xffffffff);
+                self.hits.push((cancel, A::Close));
+                self.hits.push((delete, A::ConfirmDelete));
+            }
             Panel::Settings => {
                 let y = top + 70.;
                 for (i, (label, value, action, on)) in [
@@ -88,20 +153,15 @@ impl Browser {
                     ("Zoom in or out", "Click the photo", A::None, false),
                     ("Go back", "Esc", A::None, false),
                     ("Favorite a frame", "F", A::None, false),
+                    ("Delete a roll", "⌘ Delete", A::None, false),
                     ("Mechanical sounds", "", A::Sound, self.sounds),
                     ("Darkroom mode", "", A::Theme, self.dark),
-                    ("Show sample rolls", "", A::ShowSamples, self.show_samples),
                 ]
                 .into_iter()
                 .enumerate()
                 {
                     let r = rect(x, y + i as f64 * 40., ww, 40.);
-                    let disabled =
-                        action == A::ShowSamples && self.strip.is_some() && self.current().demo;
                     s.fill(rect(x, r.y + 39., ww, 1.), t.line, 0.);
-                    if disabled {
-                        s.alpha = 0.54
-                    }
                     s.normal(
                         label,
                         rect(x, r.y, ww * 0.55, r.h),
@@ -116,19 +176,14 @@ impl Browser {
                         } else {
                             s.border(check, t.input, t.line, 5.)
                         }
-                        if !disabled {
-                            self.hits.push((r, action))
-                        }
+                        self.hits.push((r, action))
                     } else {
                         s.text(value, r, 14.5, t.ink, FONT, 1., 0.)
                     }
-                    s.alpha = 1.
                 }
                 for (i, msg) in [
-                    "This preview stores your scans in its own local library.",
-                    "It leaves the original Rollcase library alone.",
-                    "The seven sample rolls use Unsplash photos. Open a sample",
-                    "photo for its credit. Close the sample roll before hiding it.",
+                    "Scans stay in a separate local library on this Mac.",
+                    "Find deleted rolls in File → Show Recently Removed in Finder.",
                 ]
                 .iter()
                 .enumerate()
@@ -197,8 +252,7 @@ impl Browser {
                 self.hits.push((r, A::Apply))
             }
             Panel::Details => {
-                let demo = self.editing && self.current().demo;
-                let locked = self.busy.is_some() || demo;
+                let locked = self.busy.is_some();
                 let y = top + 70.;
                 let row = if body.h < 600. { 62. } else { 68. };
                 let half = (ww - 14.) * 0.5;
@@ -217,15 +271,13 @@ impl Browser {
                         image_height,
                     ),
                 );
-                if !demo {
-                    s.label(
-                        "Browse stocks",
-                        rect(x, y + image_height, 106., 20.),
-                        12.,
-                        t.grey,
-                    );
-                    self.hits.push((rect(x, y, 106., row * 2.), A::Browse))
-                }
+                s.label(
+                    "Browse stocks",
+                    rect(x, y + image_height, 106., 20.),
+                    12.,
+                    t.grey,
+                );
+                self.hits.push((rect(x, y, 106., row * 2.), A::Browse));
                 let field_area = |i: usize| match i {
                     0 | 1 => rect(x + 125., y + i as f64 * row, ww - 125., row - 5.),
                     _ => rect(
@@ -324,52 +376,46 @@ impl Browser {
                         13.,
                         t.grey,
                     )
-                } else if !demo {
-                    let msg = if self.confirm {
-                        "Scans will move to Recently Removed in this preview."
-                    } else {
-                        "You can edit the details without changing the scans."
-                    };
-                    s.label(msg, rect(x, y + 7., ww, 24.), 14., t.grey);
-                    let r = rect(x, bottom - 67., ww, 43.);
-                    s.fill(r, if self.dark { 0x3c2721ff } else { 0xf9e4ddff }, 22.);
-                    s.label(
-                        if self.confirm {
-                            "Confirm removal"
-                        } else {
-                            "Remove from library"
-                        },
-                        r,
-                        15.,
-                        if self.dark { 0xff8769ff } else { 0xb82e1eff },
-                    );
-                    self.hits.push((r, A::Delete))
                 } else {
-                    s.label("These sample details are illustrative. Import a roll to add your own scans.",rect(x,y,ww,48.),14.,t.grey)
-                }
-                if !demo {
-                    let enabled = !locked
-                        && !self.form[0].trim().is_empty()
-                        && (self.editing || !self.files.is_empty());
-                    let save = rect(x, bottom - if self.editing { 121. } else { 66. }, ww, 44.);
-                    if !enabled && !locked {
-                        s.alpha = 0.38
-                    }
-                    button(
-                        s,
-                        t,
-                        save,
-                        self.busy.as_deref().unwrap_or(if self.editing {
-                            "Save changes"
-                        } else {
-                            "Import roll"
-                        }),
-                        true,
-                        false,
+                    s.label(
+                        "You can edit the details without changing the scans.",
+                        rect(x, y + 7., ww, 24.),
+                        14.,
+                        t.grey,
                     );
-                    s.alpha = 1.;
-                    self.hits.push((save, A::Save))
+                    let r = rect(x, bottom - 67., ww, 43.);
+                    let ink = if self.dark { 0xff8769ff } else { 0xb82e1eff };
+                    s.fill(r, if self.dark { 0x3c2721ff } else { 0xf9e4ddff }, 22.);
+                    icon(
+                        s,
+                        "trash",
+                        center(r.center().0 - 52., r.center().1, 17., 17.),
+                        ink,
+                    );
+                    s.label("Delete roll…", rect(x + 10., r.y, ww, r.h), 15., ink);
+                    self.hits.push((r, A::Delete))
                 }
+                let enabled = !locked
+                    && !self.form[0].trim().is_empty()
+                    && (self.editing || !self.files.is_empty());
+                let save = rect(x, bottom - if self.editing { 121. } else { 66. }, ww, 44.);
+                if !enabled && !locked {
+                    s.alpha = 0.38
+                }
+                button(
+                    s,
+                    t,
+                    save,
+                    self.busy.as_deref().unwrap_or(if self.editing {
+                        "Save changes"
+                    } else {
+                        "Import roll"
+                    }),
+                    true,
+                    false,
+                );
+                s.alpha = 1.;
+                self.hits.push((save, A::Save))
             }
             Panel::Stocks => {
                 let stocks = art::stocks();

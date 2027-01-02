@@ -6,7 +6,7 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 [ "$(uname -m)" = arm64 ] || { echo "Build on Apple silicon" >&2; exit 1; }
 # Keep local toolchain paths out of the published executable.
 CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:+$'\x1f'}--remap-path-prefix=$HOME=/build" \
-  cargo build --release --locked --offline
+  cargo build --release --no-default-features --locked --offline
 mkdir -p .build dist
 stage=$(mktemp -d "$PWD/.build/package-XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
@@ -16,7 +16,6 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/rollcase-metal "$app/Contents/MacOS/"
 cp Info.plist "$app/Contents/"
 cp Resources/Rollcase.icns "$app/Contents/Resources/"
-cp -R Resources/photos "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict "$app"

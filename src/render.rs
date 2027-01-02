@@ -14,6 +14,7 @@ pub const FONT: &str = "HelveticaNeue";
 pub const BOLD: &str = "HelveticaNeue-Bold";
 pub const MONO: &str = "Menlo";
 struct Asset {
+    #[cfg(any(test, feature = "qa"))]
     cpu: Option<Pixels>,
     texture: Option<Owned>,
     bytes: usize,
@@ -97,6 +98,7 @@ impl Scene {
         self.assets.insert(
             key.into(),
             Asset {
+                #[cfg(any(test, feature = "qa"))]
                 cpu: if texture.is_none() { Some(px) } else { None },
                 texture,
                 bytes,
@@ -105,6 +107,19 @@ impl Scene {
                 last: self.generation,
             },
         );
+    }
+    pub fn forget_roll(&mut self, folder: &Path) {
+        let for_roll = |key: &str| {
+            key.split_once('/').is_some_and(|(kind, path)| {
+                kind.parse::<usize>().is_ok() && Path::new(path).starts_with(folder)
+            })
+        };
+        self.assets.retain(|key, _| !for_roll(key));
+        self.queue.retain(|(key, _)| !for_roll(key));
+        self.failed.retain(|key| !for_roll(key));
+        // A decode started just before the move may return a missing-file
+        // warning or a stale image. Ignore its reply in begin().
+        self.running.retain(|key| !for_roll(key));
     }
     pub fn begin(&mut self, w: f64, h: f64) {
         self.w = w;
@@ -115,8 +130,9 @@ impl Scene {
         self.generation += 1;
         self.queue.clear();
         while let Ok((k, r)) = self.receiver.try_recv() {
-            self.running.remove(&k);
-            self.finish(&k, r);
+            if self.running.remove(&k) {
+                self.finish(&k, r);
+            }
         }
     }
     fn finish(&mut self, k: &str, r: Result<Pixels, String>) {
@@ -365,6 +381,7 @@ impl Scene {
         self.metal.as_ref().unwrap().present(view, self.instances())
     }
     /// Deterministic QA path. This is never used for an application window.
+    #[cfg(any(test, feature = "qa"))]
     pub fn snapshot(&self) -> Result<Pixels, String> {
         if let Some(m) = &self.metal {
             return m.offscreen(self.w as usize, self.h as usize, self.instances());

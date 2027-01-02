@@ -28,14 +28,12 @@ pub struct Photo {
     pub preview: PathBuf,
     pub full: PathBuf,
     pub original: String,
-    pub credit: String,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Roll {
     pub id: String,
     pub data: Fields,
     pub photos: Vec<Photo>,
-    pub demo: bool,
 }
 impl Roll {
     pub fn title(&self) -> &str {
@@ -68,32 +66,6 @@ impl Roll {
         }
         s.clone()
     }
-}
-pub fn samples(resources: &Path) -> Vec<Roll> {
-    let mut rolls: Vec<Roll> = vec![];
-    for s in include_str!("../Resources/samples.tsv").lines() {
-        let p = s.split('\t').collect::<Vec<_>>();
-        if rolls.last().is_none_or(|r| r.id != p[0]) {
-            let mut r = Roll {
-                id: p[0].into(),
-                demo: true,
-                ..Roll::default()
-            };
-            r.data[0] = p[1].into();
-            r.data[2] = p[2].into();
-            r.data[5] = p[3].into();
-            rolls.push(r)
-        }
-        let path = resources.join(p[4]);
-        rolls.last_mut().unwrap().photos.push(Photo {
-            name: String::new(),
-            preview: path.clone(),
-            full: path,
-            original: String::new(),
-            credit: p[5].into(),
-        })
-    }
-    rolls
 }
 #[link(name = "sqlite3")]
 extern "C" {
@@ -358,7 +330,6 @@ impl Archive {
                     preview,
                     full,
                     original,
-                    credit: String::new(),
                 })
             }
             if roll.photos.is_empty() {
@@ -383,10 +354,15 @@ impl Archive {
         Ok(())
     }
     pub fn stars(&self) -> Result<HashSet<(String, usize)>> {
-        self.query("SELECT roll,frame FROM stars", &[])?
-            .into_iter()
-            .map(|r| Ok((r[0].clone(), r[1].parse().map_err(|_| "Invalid favorite")?)))
-            .collect()
+        // 2.0.0 could favorite a bundled frame. Ignore orphan favorites without
+        // modifying a previous installation's preferences or catalogue.
+        self.query(
+            "SELECT roll,frame FROM stars JOIN rolls ON rolls.id=stars.roll",
+            &[],
+        )?
+        .into_iter()
+        .map(|r| Ok((r[0].clone(), r[1].parse().map_err(|_| "Invalid favorite")?)))
+        .collect()
     }
     pub fn star(&self, id: &str, i: usize, on: bool) -> Result<()> {
         self.query(
@@ -439,14 +415,28 @@ impl Archive {
         }
         let from = self.root.join("Rolls").join(id);
         let to = self.root.join("Recently Removed").join(id);
-        if to.exists() {
-            return Err("This roll is already in Recently Removed".into());
+        if self.root.is_symlink()
+            || from.is_symlink()
+            || self.root.join("Rolls").is_symlink()
+            || self.root.join("Recently Removed").is_symlink()
+        {
+            return Err("Cannot move a roll through a symbolic link.".into());
+        }
+        if !from.is_dir() {
+            return Err("The roll folder is missing. Check the library in Finder.".into());
+        }
+        if to.is_symlink() || io(to.try_exists())? {
+            return Err("This roll is already in Recently Removed.".into());
         }
         self.query("BEGIN IMMEDIATE", &[])?;
         let mut moved = false;
         let result = (|| {
             self.query("DELETE FROM stars WHERE roll=?", &[id])?;
             self.query("DELETE FROM rolls WHERE id=?", &[id])?;
+            self.query(
+                "DELETE FROM preferences WHERE key='latest' AND value=?",
+                &[id],
+            )?;
             io(fs::rename(&from, &to))?;
             moved = true;
             self.query("COMMIT", &[])?;
@@ -524,7 +514,6 @@ pub fn stage(
                 dest.join(&original)
             },
             original,
-            credit: String::new(),
         });
     }
     manifest(&result.dir, &result.roll)?;
@@ -533,6 +522,110 @@ pub fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delete_from_filtered_grid_and_last_strip_survives_relaunch() {
+        use crate::browser::{Action as A, Browser, Effect, Panel};
+        let _pool = Pool::new();
+        let dir = std::env::temp_dir().join(format!("RollcaseDelete-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let root = dir.join(LOCATION);
+        let archive = Archive::open(root.clone()).unwrap();
+        let fresh = Browser::from_archive(&archive, true).unwrap();
+        assert!(fresh.all.is_empty() && fresh.visible.is_empty());
+        let original = dir.join("original.jpg");
+        fs::copy(resources().join("photos/3-1.jpg"), &original).unwrap();
+        let bytes = fs::read(&original).unwrap();
+        let mut ids = vec![];
+        for (title, camera) in [("Hidden", "S2"), ("First", "FM2"), ("Second", "FM2")] {
+            let mut fields = Fields::default();
+            fields[0] = "Kodak Gold 200".into();
+            fields[1] = title.into();
+            fields[2] = camera.into();
+            let staged = stage(&root, fields, vec![original.clone()], |_| {}).unwrap();
+            let roll = archive.commit(staged).unwrap();
+            archive.star(&roll.id, 0, true).unwrap();
+            ids.push(roll.id);
+        }
+        archive.pref("demo", "1").unwrap();
+        archive.pref("latest", "sample-3").unwrap();
+        archive.star("sample-3", 0, true).unwrap();
+        let mut b = Browser::from_archive(&archive, true).unwrap();
+        assert_eq!(b.stars.len(), 3);
+        assert!(!b.stars.contains(&("sample-3".into(), 0)));
+        assert_eq!(b.visible.len(), 3);
+        assert_eq!(b.id(), ids[0]);
+        b.perform(A::Filter);
+        b.form[2] = "FM2".into();
+        b.perform(A::Apply);
+        assert_eq!(b.visible, [1, 2]);
+        b.perform(A::Grid);
+        b.perform(A::DeleteCard(1));
+        b.perform(A::ConfirmDelete);
+        let Some(Effect::Delete(id)) = b.effects.pop() else {
+            panic!("Missing delete request")
+        };
+        assert_eq!(id, ids[2]);
+        assert!(b.delete_roll(&ids[1], &archive).is_err());
+        // Simulate an occupied destination. No selection or metadata may change.
+        let to = root.join("Recently Removed").join(&id);
+        fs::create_dir(&to).unwrap();
+        assert!(b.delete_roll(&id, &archive).is_err());
+        assert_eq!(b.visible, [1, 2]);
+        assert_eq!(archive.stars().unwrap().len(), 3);
+        assert_eq!(archive.load().unwrap().len(), 3);
+        fs::remove_dir(&to).unwrap();
+        b.delete_roll(&id, &archive).unwrap();
+        assert_eq!(b.id(), ids[1]);
+        assert!(b.grid);
+        assert_eq!(b.visible, [1]);
+        assert_eq!(fs::read(to.join("001.jpg")).unwrap(), bytes);
+        assert!(to.join("Roll.json").is_file());
+        assert_eq!(b.stars.len(), 2);
+        assert_eq!(archive.stars().unwrap(), b.stars);
+        assert!(b.delete_roll(&id, &archive).is_err());
+        b.perform(A::Card(0));
+        b.perform(A::Delete);
+        b.perform(A::ConfirmDelete);
+        let Some(Effect::Delete(id)) = b.effects.pop() else {
+            panic!("Missing strip request")
+        };
+        b.delete_roll(&id, &archive).unwrap();
+        assert!(b.visible.is_empty());
+        assert!(b.strip.is_none());
+        assert_eq!(b.panel, Panel::None);
+        b.perform(A::Clear);
+        b.perform(A::Shelf);
+        assert_eq!(b.id(), ids[0]);
+        archive.pref("latest", &ids[0]).unwrap();
+        b.perform(A::Open);
+        b.perform(A::Edit);
+        b.perform(A::Delete);
+        b.perform(A::ConfirmDelete);
+        let Some(Effect::Delete(id)) = b.effects.pop() else {
+            panic!("Missing details request")
+        };
+        b.delete_roll(&id, &archive).unwrap();
+        assert!(b.all.is_empty() && b.visible.is_empty() && b.strip.is_none());
+        assert!(!b.can_delete());
+        assert_eq!(b.panel, Panel::None);
+        drop(archive);
+        let reopened = Archive::open(root.clone()).unwrap();
+        assert!(Browser::from_archive(&reopened, true)
+            .unwrap()
+            .all
+            .is_empty());
+        assert!(reopened.stars().unwrap().is_empty());
+        assert!(!reopened.preferences().unwrap().contains_key("latest"));
+        assert_eq!(fs::read(&original).unwrap(), bytes);
+        for id in ids {
+            let removed = root.join("Recently Removed").join(&id);
+            assert!(removed.join("Roll.json").is_file());
+            assert_eq!(fs::read(removed.join("001.jpg")).unwrap(), bytes);
+            assert!(!root.join("Rolls").join(id).exists());
+        }
+        drop(reopened);
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn isolated_round_trip() {
         let _p = Pool::new();

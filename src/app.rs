@@ -28,6 +28,7 @@ struct App {
     start: Instant,
     job: Option<mpsc::Receiver<Job>>,
     dark: Option<bool>,
+    delete_item: Id,
 }
 thread_local! {static APP:RefCell<Option<App>>=const{RefCell::new(None)};}
 fn access(f: impl FnOnce(&mut App)) {
@@ -54,10 +55,8 @@ impl App {
     fn new() -> Result<Self, String> {
         let metal = Metal::new()?;
         let archive = Archive::preview()?;
-        let mut rolls = archive::samples(&resources());
-        rolls.extend(archive.load()?);
         let reduce = m!(m!(cls("NSWorkspace"),"sharedWorkspace"),"accessibilityDisplayShouldReduceMotion";bool);
-        let b = Browser::new(rolls, archive.preferences()?, archive.stars()?, reduce);
+        let b = Browser::from_archive(&archive, reduce)?;
         let (view_class, delegate_class) = classes();
         let delegate = Owned(m!(delegate_class, "new"));
         let screen = m!(cls("NSScreen"), "mainScreen");
@@ -112,6 +111,7 @@ impl App {
             start: Instant::now(),
             job: None,
             dark: None,
+            delete_item: NIL,
         })
     }
     fn appearance(&mut self) {
@@ -156,10 +156,9 @@ impl App {
             Effect::Folder => {
                 m!(m!(cls("NSWorkspace"),"sharedWorkspace"),"openURL:",file(&self.archive.root)=>Id;bool);
             }
-            Effect::Link(s) => {
-                if s.starts_with("https://unsplash.com/") {
-                    m!(m!(cls("NSWorkspace"),"sharedWorkspace"),"openURL:",m!(cls("NSURL"),"URLWithString:",ns(&s)=>Id)=>Id;bool);
-                }
+            Effect::RemovedFolder => {
+                let folder = self.archive.root.join("Recently Removed");
+                m!(m!(cls("NSWorkspace"),"sharedWorkspace"),"openURL:",file(&folder)=>Id;bool);
             }
             Effect::Choose => {
                 let mut files = controls::choose_files();
@@ -190,9 +189,10 @@ impl App {
                     });
                 }
             }
-            Effect::Delete => {
-                self.archive.remove(&self.b.id())?;
-                self.b.removed()
+            Effect::Delete(id) => {
+                self.b.delete_roll(&id, &self.archive)?;
+                self.scene
+                    .forget_roll(&self.archive.root.join("Rolls").join(&id));
             }
             Effect::Export => {
                 if let Some(path) = controls::save_panel() {
@@ -216,6 +216,14 @@ impl App {
             }
         }
         self.appearance();
+        self.update_delete_menu();
+    }
+    fn update_delete_menu(&self) {
+        // Leave Command-Delete to the text editor while a field is active.
+        let enabled = self.b.panel == Panel::None && self.b.can_delete();
+        if m!(self.delete_item,"isEnabled";bool) != enabled {
+            set!(self.delete_item,"setEnabled:", enabled=>bool);
+        }
     }
     fn jobs(&mut self) {
         while let Some(rx) = &self.job {
@@ -297,8 +305,16 @@ extern "C" fn key(_: Id, _: Id, e: Id) {
     let chars = string(m!(e, "charactersIgnoringModifiers"));
     let repeat = m!(e,"isARepeat";bool);
     let modifiers = m!(e,"modifierFlags";usize);
-    if modifiers & ((1 << 18) | (1 << 19) | (1 << 20)) == 0 {
-        input(|b| b.key(code, &chars, repeat))
+    input(|b| route_key(b, code, &chars, repeat, modifiers));
+}
+fn route_key(b: &mut Browser, code: u16, chars: &str, repeat: bool, modifiers: usize) {
+    let command = 1 << 20;
+    let shortcuts = modifiers & ((1 << 18) | (1 << 19) | command);
+    if shortcuts == 0 {
+        b.key(code, chars, repeat);
+    } else if shortcuts == command && code == 51 && !repeat && b.panel == Panel::None {
+        // Some input sources send the hardware Delete key to the Metal view.
+        b.perform(A::Delete);
     }
 }
 extern "C" fn key_in_field(_: Id, _: Id, _control: Id, _text: Id, cmd: Id) -> bool {
@@ -394,9 +410,13 @@ extern "C" fn drop_files(_: Id, _: Id, sender: Id) -> bool {
 }
 extern "C" fn menu_action(_: Id, _: Id, sender: Id) {
     let tag = m!(sender,"tag";isize);
-    if tag == 1 {
+    if tag == 1 || tag == 9 {
         access(|app| {
-            let _ = app.effect(Effect::Folder);
+            let _ = app.effect(if tag == 1 {
+                Effect::Folder
+            } else {
+                Effect::RemovedFolder
+            });
         });
         return;
     }
@@ -407,6 +427,7 @@ extern "C" fn menu_action(_: Id, _: Id, sender: Id) {
         5 => A::Filter,
         6 => A::Sheet,
         7 => A::Favorites,
+        8 => A::Delete,
         _ => return,
     };
     input(|b| {
@@ -493,7 +514,7 @@ fn classes() -> (Id, Id) {
         (view, delegate)
     }
 }
-fn menus(app: Id, delegate: Id) {
+fn menus(app: Id, delegate: Id) -> Id {
     let bar = Owned::new("NSMenu");
     let menu = |name: &str| {
         let m = m!(
@@ -534,6 +555,9 @@ fn menus(app: Id, delegate: Id) {
     add(about, "Quit Rollcase Metal Preview", "q", "terminate:", 0);
     let file = menu("File");
     ours(file, "Import Roll…", "i", 3);
+    let delete = add(file, "Delete Roll…", "\u{8}", "rollcaseMenu:", 8);
+    ours(file, "Show Recently Removed in Finder", "", 9);
+    sep(file);
     add(file, "Close Window", "w", "performClose:", 0);
     let edit = menu("Edit");
     for (title, key, op) in [
@@ -559,6 +583,7 @@ fn menus(app: Id, delegate: Id) {
     add(win, "Zoom", "", "performZoom:", 0);
     set!(app,"setWindowsMenu:",win=>Id);
     set!(app,"setMainMenu:",bar.0=>Id);
+    delete
 }
 pub fn run() -> Result<(), String> {
     let app = m!(cls("NSApplication"), "sharedApplication");
@@ -578,7 +603,8 @@ pub fn run() -> Result<(), String> {
     };
     let (window, view, delegate) = (main.window.0, main.view.0, main.delegate.0);
     main.appearance();
-    menus(app, delegate);
+    main.delete_item = menus(app, delegate);
+    main.update_delete_menu();
     set!(app,"setDelegate:",delegate=>Id);
     APP.with(|slot| slot.replace(Some(main)));
     set!(window,"makeKeyAndOrderFront:",NIL=>Id);
@@ -592,6 +618,27 @@ pub fn run() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn command_delete_opens_confirmation_only_for_a_selected_roll() {
+        let _pool = Pool::new();
+        let mut b = crate::qa::fixture_browser().unwrap();
+        let command = 1 << 20;
+        route_key(&mut b, 51, "", false, 0);
+        route_key(&mut b, 51, "", true, command);
+        assert_eq!(b.panel, Panel::None);
+        route_key(&mut b, 51, "", false, command);
+        assert!(matches!(b.panel, Panel::Delete { index: 3, .. }));
+        route_key(&mut b, 51, "", false, command);
+        assert!(b.effects.is_empty());
+        route_key(&mut b, 53, "", false, 0);
+        b.perform(A::Open);
+        b.perform(A::Edit);
+        route_key(&mut b, 51, "", false, command);
+        assert_eq!(b.panel, Panel::Details);
+        b.perform(A::Close);
+        route_key(&mut b, 51, "", false, command);
+        assert!(matches!(b.panel, Panel::Delete { index: 3, .. }));
+    }
     #[test]
     fn cocoa_class_registration() {
         let _p = Pool::new();

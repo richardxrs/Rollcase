@@ -167,14 +167,7 @@ pub fn array(v: &[Id]) -> Id {
 pub fn describe(e: Id) -> String {
     string(m!(e, "localizedDescription"))
 }
+#[cfg(any(test, feature = "qa"))]
 pub fn resources() -> PathBuf {
-    let p = PathBuf::from(string(m!(
-        m!(cls("NSBundle"), "mainBundle"),
-        "resourcePath"
-    )));
-    if p.join("photos").is_dir() {
-        p
-    } else {
-        PathBuf::from("Resources")
-    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Resources")
 }

@@ -32,7 +32,6 @@ impl Field {
             let mut options = b
                 .all
                 .iter()
-                .filter(|r| !r.demo || b.show_samples)
                 .map(|r| r.data[[0, 0, 2, 4][i]].clone())
                 .filter(|v| !v.is_empty())
                 .collect::<Vec<_>>();

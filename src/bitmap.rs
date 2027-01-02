@@ -45,6 +45,7 @@ extern "C" {
     fn CGContextSetLineWidth(c: Id, w: f64);
     fn CGContextFillRect(c: Id, r: Rect);
     fn CGContextFillEllipseInRect(c: Id, r: Rect);
+    #[cfg(any(test, feature = "qa"))]
     fn CGContextSetAlpha(c: Id, a: f64);
     fn CGContextSetBlendMode(c: Id, mode: i32);
     fn CGContextMoveToPoint(c: Id, x: f64, y: f64);
@@ -155,6 +156,7 @@ impl Canvas {
     pub fn restore(&self) {
         unsafe { CGContextRestoreGState(self.ctx.0) }
     }
+    #[cfg(any(test, feature = "qa"))]
     pub fn alpha(&self, a: f64) {
         unsafe { CGContextSetAlpha(self.ctx.0, a) }
     }

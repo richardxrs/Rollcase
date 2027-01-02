@@ -1,12 +1,14 @@
 # Rollcase
 
-Browse 35mm scans one roll at a time. Rollcase 2.0.0 is a standalone Mac app built with Rust, Metal and AppKit. Your photos stay on your Mac.
+Browse 35mm scans one roll at a time. Rollcase is a standalone Mac app built with Rust, Metal and AppKit. Your photos stay on your Mac.
 
-**[Download Rollcase 2.0.0 for Mac](https://github.com/richardxrs/Rollcase/releases/download/v2.0.0/Rollcase-2.0.0.zip)** · Apple silicon · macOS 13 or later
+**[Download the latest release for Mac](https://github.com/richardxrs/Rollcase/releases/latest)** · Apple silicon · macOS 13 or later
 
 Unzip the download and open **Rollcase Metal Preview.app**. The app is locally signed and has no Apple notarization, so macOS may block it on first launch.
 
-**Upgrading from 1.0** — Keep your original app to browse your existing rolls. Version 2.0 starts with seven sample rolls and saves imports to a separate library. It never searches for, migrates or syncs with your 1.0 library.
+**Getting started** — A fresh install of 2.0.1 opens on an empty shelf. Choose **Import your first roll** to add scans. If you used 2.0.0, your imported rolls and favorites stay in place. The example rolls disappear automatically.
+
+**Upgrading from 1.0** — Keep your original app to browse your existing rolls. Version 2 uses a separate local library. It never searches for, migrates or syncs with your 1.0 library.
 
 ![The carousel centered on Kodak Gold 200 with a film leader extending to the right](docs/shelf.png)
 
@@ -26,12 +28,19 @@ Scroll or drag through the canisters. When you stop, the nearest roll settles in
 | ⌘L | Show favorite frames from the visible rolls |
 | ⌘F | Search names and notes or filter by stock, camera and location |
 | ⌘I | Import a roll from the shelf |
+| ⌘ Delete | Review deletion of the centered roll or open filmstrip |
 | ⌘D | Toggle darkroom mode |
-| ⌘, | Adjust mechanical sounds, darkroom mode and sample visibility |
+| ⌘, | Adjust mechanical sounds and darkroom mode |
 
 ![The canister carousel under the darkroom safelight](docs/darkroom.png)
 
-The reference renders above and the [example contact sheet](docs/contact-sheet.jpg) use bundled [Unsplash photographs](Resources/samples.tsv) with fictional roll details. The credit below each sample photo links to its original. The mechanical effects use macOS sounds and can vary between OS versions.
+The reference renders above and the [example contact sheet](docs/contact-sheet.jpg) use [credited Unsplash photos](Resources/samples.tsv) with fictional roll details. These pictures are only used for tests and screenshots. The Mac app ships without them. The mechanical effects use macOS sounds and can vary between OS versions.
+
+## Delete a roll
+
+Click the trash icon at the bottom right of the carousel, on a grid card, or in the filmstrip toolbar. You can also use **File → Delete Roll…** for the centered roll or the open filmstrip. Check the name and frame count, then choose **Delete roll** to confirm. **Cancel** or **Esc** returns to the same view.
+
+Rollcase moves its copy of the roll into **Recently Removed** and clears its favorites. Your source files stay in place. Use **File → Show Recently Removed in Finder** to find the saved scans and roll metadata. To recover scans, import the numbered originals, skipping the preview and display JPEGs.
 
 ## Import and storage
 
@@ -41,7 +50,7 @@ Rollcase 2.0 uses `studio.rollcase.metalpreview` and stores its data in `~/Libra
 
 - Imports copy original bytes and record the original filenames in each roll’s `Roll.json`. A roll appears on the shelf after all its scans have been prepared.
 - Browsing uses previews up to 1,024 pixels. TIFF and HEIC/HEIF also get oriented display copies up to 5,200 pixels. The viewer requests up to 2,560 pixels normally and up to 5,200 when zoomed or in a large window.
-- A local SQLite catalogue holds metadata, favorites and preferences. Confirming removal moves a roll into the preview’s **Recently Removed** folder. To recover scans, reimport the numbered originals and skip the preview and display JPEGs.
+- A local SQLite catalogue holds metadata, favorites and preferences.
 - Quit the preview before backing up the entire folder. Keep independent backups of your originals. There is no cloud upload or automatic backup.
 
 ## Build and test
@@ -53,11 +62,11 @@ bash test.sh
 bash build.sh
 ~~~
 
-The build creates `dist/Rollcase-2.0.0.zip`, verifies the signature after extraction and removes temporary app bundles. Nothing installs automatically.
+The build creates `dist/Rollcase-2.0.1.zip`, verifies the signature after extraction and removes temporary app bundles. Nothing installs automatically.
 
 For development, run `cargo run --locked --offline --release` from the repository root. The development executable shares the preview catalogue. Run one copy at a time.
 
-The tests use bundled samples and temporary catalogues. They cover navigation, timing, archive isolation, imports and removal, favorites, responsive layouts, texture loading and a synthetic 10,000-roll shelf. The snapshot check renders the same scene offscreen with Core Graphics and writes reference images and a JPEG export under `.build/reference/`. To exercise the Metal pipeline offscreen too, use a graphical session with access to a Metal device.
+The tests use temporary catalogues and reference scans in the source tree. The test script enables the `qa` feature for snapshot commands only. They cover navigation, timing, archive isolation, imports and removal, favorites, responsive layouts, texture loading and a synthetic 10,000-roll shelf. The snapshot check renders the same scene offscreen with Core Graphics and writes reference images and a JPEG export under `.build/reference/`. To exercise the Metal pipeline offscreen too, use a graphical session with access to a Metal device.
 
 ~~~sh
 bash test.sh --gpu

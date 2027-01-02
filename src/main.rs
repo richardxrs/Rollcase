@@ -15,6 +15,7 @@ mod icons;
 mod metal;
 mod motion;
 mod panels;
+#[cfg(any(test, feature = "qa"))]
 mod qa;
 mod render;
 mod ui;
@@ -22,6 +23,11 @@ fn main() -> std::process::ExitCode {
     let _pool = mac::Pool::new();
     let args = std::env::args().collect::<Vec<_>>();
     let result = match args.get(1).map(String::as_str) {
+        #[cfg(not(any(test, feature = "qa")))]
+        Some("--snapshot" | "--gpu-check") => {
+            Err("Build with the qa feature to run render checks.".into())
+        }
+        #[cfg(any(test, feature = "qa"))]
         Some(mode @ ("--snapshot" | "--gpu-check")) => {
             let output = std::path::Path::new(".build").join(if mode == "--snapshot" {
                 "reference"

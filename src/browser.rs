@@ -16,6 +16,10 @@ pub enum Panel {
     Filters,
     Details,
     Stocks,
+    Delete {
+        index: usize,
+        from_details: bool,
+    },
     Sheet,
     Favorites,
 }
@@ -40,16 +44,16 @@ pub enum Action {
     Zoom,
     Close,
     Sound,
-    ShowSamples,
     Folder,
     Clear,
     Apply,
     Choose,
     Save,
     Delete,
+    DeleteCard(usize),
+    ConfirmDelete,
     Browse,
     Export,
-    Credit,
     Select(usize),
     Card(usize),
     Frame(usize),
@@ -64,11 +68,11 @@ pub enum Effect {
     Pref(&'static str, String),
     Favorite(String, usize, bool),
     Save,
-    Delete,
+    Delete(String),
     Folder,
     Choose,
     Export,
-    Link(String),
+    RemovedFolder,
 }
 #[derive(Clone, Copy)]
 pub struct Zoom {
@@ -229,12 +233,10 @@ pub struct Browser {
     pub stars: HashSet<(String, usize)>,
     pub dark: bool,
     pub sounds: bool,
-    pub show_samples: bool,
     pub filters: [String; 4],
     pub form: Fields,
     pub files: Vec<PathBuf>,
     pub editing: bool,
-    pub confirm: bool,
     pub panel: Panel,
     pub cells: Vec<(usize, usize)>,
     pub grid_scroll: f64,
@@ -256,6 +258,17 @@ pub struct Browser {
     quiet: f64,
 }
 impl Browser {
+    pub fn from_archive(
+        archive: &crate::archive::Archive,
+        reduce: bool,
+    ) -> crate::archive::Result<Self> {
+        Ok(Self::new(
+            archive.load()?,
+            archive.preferences()?,
+            archive.stars()?,
+            reduce,
+        ))
+    }
     pub fn new(
         rolls: Vec<Roll>,
         prefs: HashMap<String, String>,
@@ -277,12 +290,10 @@ impl Browser {
             stars,
             dark: prefs.get("dark").is_some_and(|s| s == "1"),
             sounds: enabled("sound"),
-            show_samples: enabled("demo"),
             filters: Default::default(),
             form: Default::default(),
             files: vec![],
             editing: false,
-            confirm: false,
             panel: Panel::None,
             cells: Vec::new(),
             grid_scroll: 0.,
@@ -303,18 +314,10 @@ impl Browser {
             refresh_after: false,
             quiet: 0.,
         };
-        b.refresh(
-            prefs
-                .get("latest")
-                .map(String::as_str)
-                .unwrap_or("sample-3"),
-        );
+        b.refresh(prefs.get("latest").map_or("", String::as_str));
         b
     }
     pub fn matches(&self, r: &Roll, filters: &[String]) -> bool {
-        if !self.show_samples && r.demo {
-            return false;
-        }
         if !(1..=3).all(|i| filters[i].is_empty() || filters[i] == r.data[[0, 0, 2, 4][i]]) {
             return false;
         }
@@ -513,6 +516,8 @@ impl Browser {
     pub fn panel(&mut self, p: Panel) {
         self.settle();
         self.panel = p;
+        self.drag = None;
+        self.hits.clear();
         // Construct the contact sheet once per opening. A scroll or texture
         // upload should never scan every frame in the photo library.
         self.cells.clear();
@@ -540,9 +545,50 @@ impl Browser {
         self.transitions.clear();
         self.hover = Action::None;
     }
+    pub fn can_delete(&self) -> bool {
+        !self.visible.is_empty()
+            && (!self.grid || self.strip.is_some())
+            && self.viewer.is_none()
+            && self.busy.is_none()
+            && !self.rewinding()
+            && (self.panel == Panel::None || (self.panel == Panel::Details && self.editing))
+    }
+    fn request_delete(&mut self, index: usize) {
+        if index < self.visible.len() {
+            self.panel(Panel::Delete {
+                index,
+                from_details: self.panel == Panel::Details,
+            });
+        }
+    }
     pub fn perform(&mut self, a: Action) {
         use Action::*;
         if self.busy.is_some() || self.rewinding() {
+            return;
+        }
+        if let Panel::Delete {
+            index,
+            from_details,
+        } = self.panel
+        {
+            // Only the distinct confirmation button may issue the archive operation.
+            match a {
+                Close | Back => self.panel(if from_details {
+                    Panel::Details
+                } else {
+                    Panel::None
+                }),
+                ConfirmDelete => {
+                    if let Some(&i) = self.visible.get(index) {
+                        self.effects.push(Effect::Delete(self.all[i].id.clone()));
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        if a == Delete && self.can_delete() {
+            self.request_delete(self.shelf.index);
             return;
         }
         if self.panel != Panel::None {
@@ -555,23 +601,12 @@ impl Browser {
                         self.files.clear()
                     }
                 }
-                Theme | Sound | ShowSamples | Folder if self.panel == Panel::Settings => match a {
+                Theme | Sound | Folder if self.panel == Panel::Settings => match a {
                     Theme => self.theme(),
                     Sound => {
                         self.sounds = !self.sounds;
                         self.pref("sound", self.sounds);
                         self.tick()
-                    }
-                    ShowSamples => {
-                        if self.strip.is_none() || !self.current().demo {
-                            self.show_samples = !self.show_samples;
-                            self.pref("demo", self.show_samples);
-                            if self.strip.is_some() {
-                                self.refresh_after = true
-                            } else {
-                                self.refresh(&self.id())
-                            }
-                        }
                     }
                     _ => self.effects.push(Effect::Folder),
                 },
@@ -606,13 +641,6 @@ impl Browser {
                         self.effects.push(Effect::Save)
                     }
                 }
-                Delete => {
-                    if self.confirm {
-                        self.effects.push(Effect::Delete)
-                    } else {
-                        self.confirm = true
-                    }
-                }
                 Export => self.effects.push(Effect::Export),
                 Cell(idx, f) => {
                     self.return_sheet = self.panel == Panel::Sheet;
@@ -629,10 +657,7 @@ impl Browser {
             return;
         }
         if self.viewer.is_some()
-            && !matches!(
-                a,
-                Back | Close | Zoom | Star | Next | Prev | Open | Credit | Tick(_)
-            )
+            && !matches!(a, Back | Close | Zoom | Star | Next | Prev | Open | Tick(_))
         {
             return;
         }
@@ -649,7 +674,6 @@ impl Browser {
                 }
                 self.editing = a == Edit;
                 self.files.clear();
-                self.confirm = false;
                 self.form = if self.editing {
                     self.current().data.clone()
                 } else {
@@ -675,18 +699,13 @@ impl Browser {
                     !self.starred(r, i as usize),
                 ))
             }
-            Credit if self.viewer.is_some() => {
-                let p = &self.current().photos[i as usize];
-                if p.credit.starts_with("https://unsplash.com/") {
-                    self.effects.push(Effect::Link(p.credit.clone()))
-                }
-            }
             Clear => {
                 self.filters = Default::default();
                 self.refresh("");
             }
             _ if self.visible.is_empty() => {}
-            Card(n) => {
+            DeleteCard(n) if self.grid && self.strip.is_none() => self.request_delete(n),
+            Card(n) if n < self.visible.len() => {
                 self.shelf = Track::new(self.visible.len(), n, true);
                 self.open(false)
             }
@@ -873,15 +892,45 @@ impl Browser {
             self.effects.push(Effect::Pref("latest", id))
         }
     }
-    pub fn removed(&mut self) {
-        let id = self.id();
-        self.stars.retain(|(v, _)| v != &id);
-        self.all.remove(self.visible[self.shelf.index]);
+    pub fn delete_roll(
+        &mut self,
+        id: &str,
+        archive: &crate::archive::Archive,
+    ) -> crate::archive::Result<()> {
+        let Panel::Delete { index, .. } = self.panel else {
+            return Err("Select a roll to delete.".into());
+        };
+        let Some(&target) = self.visible.get(index).filter(|&&i| self.all[i].id == id) else {
+            return Err("The selected roll changed. Please try again.".into());
+        };
+        // A grid card can be different from the carousel selection.
+        let next = if self.shelf.index != index {
+            self.id()
+        } else {
+            self.visible
+                .get(index + 1)
+                .or_else(|| index.checked_sub(1).and_then(|i| self.visible.get(i)))
+                .map(|&i| self.all[i].id.clone())
+                .unwrap_or_default()
+        };
+        archive.remove(id)?;
+        self.stars.retain(|(v, _)| v != id);
+        self.all.remove(target);
         self.viewer = None;
         self.strip = None;
         self.winding = None;
         self.opened = 0.;
-        self.panel = Panel::None;
-        self.refresh("");
+        self.return_sheet = false;
+        self.editing = false;
+        self.form = Fields::default();
+        self.panel(Panel::None);
+        if self.all.is_empty() {
+            self.filters = Default::default();
+            self.grid = false;
+            self.grid_scroll = 0.;
+        }
+        self.refresh(&next);
+        self.note("Roll moved to Recently Removed.");
+        Ok(())
     }
 }

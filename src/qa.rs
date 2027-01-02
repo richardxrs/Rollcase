@@ -1,16 +1,58 @@
-// Offline demonstrations are restricted to bundled artwork and example scans.
-use crate::{archive, browser::*, mac::*, metal::Metal, render::Scene};
+//! Reference renders read test scans from the source checkout only.
+use crate::{
+    archive::{Photo, Roll},
+    browser::*,
+    mac::*,
+    metal::Metal,
+    render::Scene,
+};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
-pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
-    let mut b = Browser::new(
-        archive::samples(&resources()),
-        HashMap::new(),
+pub fn fixture_browser() -> Result<Browser, String> {
+    let root = resources();
+    let list = include_str!("../Resources/samples.tsv");
+    let mut rolls: Vec<Roll> = Vec::new();
+    for line in list.lines() {
+        let columns = line.split('\t').collect::<Vec<_>>();
+        let [id, stock, camera, date, file, credit] = columns.as_slice() else {
+            return Err("Invalid sample entry".into());
+        };
+        let path = root.join(file);
+        if !credit.starts_with("https://unsplash.com/") || !path.is_file() {
+            return Err(format!("Missing scan or credit for {file}"));
+        }
+        if rolls.last().is_none_or(|r| r.id != *id) {
+            let mut roll = Roll {
+                id: id.to_string(),
+                ..Roll::default()
+            };
+            roll.data[0] = stock.to_string();
+            roll.data[2] = camera.to_string();
+            roll.data[5] = date.to_string();
+            rolls.push(roll);
+        }
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        rolls.last_mut().unwrap().photos.push(Photo {
+            name: name.clone(),
+            original: name,
+            preview: path.clone(),
+            full: path,
+        });
+    }
+    if rolls.is_empty() {
+        return Err("No reference scans found.".into());
+    }
+    Ok(Browser::new(
+        rolls,
+        HashMap::from([("latest".into(), "sample-3".into())]),
         HashSet::new(),
         false,
-    );
+    ))
+}
+pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
+    let mut b = fixture_browser()?;
     let mut scene = Scene::new(if gpu { Some(Metal::new()?) } else { None }, true);
     let mut save = |b: &mut Browser, name: &str| -> Result<(), String> {
         let _p = Pool::new();
@@ -47,6 +89,10 @@ pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
         }
         px.save(&out.join(format!("{name}.png")), false)
     };
+    let mut empty = Browser::new(vec![], HashMap::new(), HashSet::new(), false);
+    save(&mut empty, "empty")?;
+    empty.perform(Action::Theme);
+    save(&mut empty, "empty-dark")?;
     b.perform(Action::Import);
     save(&mut b, "import")?;
     b.perform(Action::Browse);
@@ -57,6 +103,9 @@ pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
     save(&mut b, "settings")?;
     b.perform(Action::Close);
     save(&mut b, "shelf")?;
+    b.perform(Action::Delete);
+    save(&mut b, "delete")?;
+    b.perform(Action::Close);
     b.perform(Action::Tick(0));
     b.perform(Action::Open);
     b.advance(495.);
@@ -68,6 +117,9 @@ pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
     }
     assert_eq!(b.track().pos, 1.);
     save(&mut b, "strip")?;
+    b.perform(Action::Edit);
+    save(&mut b, "details")?;
+    b.perform(Action::Close);
     b.perform(Action::Sheet);
     save(&mut b, "contact")?;
     b.perform(Action::Cell(0, 2));
@@ -83,6 +135,9 @@ pub fn render(gpu: bool, out: &Path) -> Result<(), String> {
     save(&mut b, "dark")?;
     b.perform(Action::Grid);
     save(&mut b, "grid")?;
+    b.perform(Action::DeleteCard(2));
+    save(&mut b, "delete-dark")?;
+    b.perform(Action::Close);
     b.perform(Action::Filter);
     save(&mut b, "filters")?;
     b.perform(Action::Close);

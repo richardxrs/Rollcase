@@ -1,18 +1,13 @@
 //! Input regression tests run against the real state machine, not user files.
 use crate::{
-    archive, art,
+    art,
     browser::{Action as A, Browser, Effect, Panel},
     mac::*,
     render::Scene,
 };
 use std::collections::{HashMap, HashSet};
 fn browser() -> Browser {
-    Browser::new(
-        archive::samples(&resources()),
-        HashMap::new(),
-        HashSet::new(),
-        false,
-    )
+    crate::qa::fixture_browser().unwrap()
 }
 fn advance(b: &mut Browser, duration: f64) {
     let end = b.now + duration;
@@ -134,8 +129,7 @@ fn panels_filter_favorites_and_empty_library() {
     b.perform(A::Back);
     advance(&mut b, 2000.);
     b.perform(A::Help);
-    b.perform(A::ShowSamples);
-    assert!(b.visible.is_empty());
+    assert_eq!(b.visible.len(), 7);
     b.perform(A::Theme);
     assert!(b.dark);
     b.perform(A::Sound);
@@ -181,7 +175,7 @@ fn art_and_sample_assets() {
     for roll in &b.all {
         for p in &roll.photos {
             assert!(p.preview.is_file());
-            assert!(p.credit.starts_with("https://unsplash.com/"))
+            assert!(p.full.is_file())
         }
     }
 }
@@ -235,6 +229,7 @@ fn objc_selectors_present() {
  ("MTKView","initWithFrame:device: setAutoResizeDrawable: setPreferredFramesPerSecond: setPaused: setEnableSetNeedsDisplay: currentRenderPassDescriptor currentDrawable"),
  ("NSWindow","setCollectionBehavior: setFrameAutosaveName: setContentMinSize:"),
  ("NSMenu","setAutoenablesItems: addItemWithTitle:action:keyEquivalent:"),
+ ("NSMenuItem","isEnabled setEnabled:"),
  ("NSTextField","setBezeled: setDrawsBackground: setAccessibilityLabel: setPlaceholderString:"),
  ("NSTextView","setTextContainerInset: setAccessibilityLabel:"),
  ("NSPopUpButton","setBordered: setAccessibilityLabel:"),
@@ -266,7 +261,6 @@ fn large_catalogue_is_virtualized() {
         .map(|i| {
             let mut r = template.clone();
             r.id = format!("local-{i}");
-            r.demo = false;
             r.photos.truncate(1);
             r
         })
@@ -464,4 +458,188 @@ fn contact_sheet_click_returns_to_the_same_selected_portrait() {
     b.key(53, "", false);
     assert!(b.viewer.is_none());
     assert_eq!(b.track().index, 3);
+}
+fn render(b: &mut Browser, scene: &mut Scene, w: f64, h: f64) {
+    scene.begin(w, h);
+    b.paint(scene);
+    scene.end();
+    assert!(scene.warning.is_none());
+}
+fn click(b: &mut Browser, action: A) {
+    let (x, y) = b
+        .hits
+        .iter()
+        .rev()
+        .find(|(_, a)| *a == action)
+        .expect("missing action")
+        .0
+        .center();
+    assert_eq!(b.hit(x, y), action);
+    b.down(x, y);
+    b.up(x, y);
+}
+
+#[test]
+fn first_launch_and_old_sample_preferences_are_empty() {
+    let _pool = Pool::new();
+    let mut s = Scene::new(None, true);
+    for prefs in [
+        HashMap::new(),
+        HashMap::from([
+            ("latest".into(), "sample-3".into()),
+            ("demo".into(), "1".into()),
+        ]),
+    ] {
+        let mut b = Browser::new(
+            vec![],
+            prefs,
+            HashSet::from([("sample-3".into(), 1)]),
+            false,
+        );
+        assert!(b.visible.is_empty());
+        for a in [
+            A::Open,
+            A::Delete,
+            A::ConfirmDelete,
+            A::DeleteCard(0),
+            A::Edit,
+            A::Card(0),
+        ] {
+            b.perform(a);
+        }
+        assert!(b.effects.is_empty());
+        assert_eq!(b.panel, Panel::None);
+        b.perform(A::Favorites);
+        assert!(b.cells.is_empty());
+        b.perform(A::Close);
+        for (w, h) in [(820., 600.), (1190., 772.)] {
+            render(&mut b, &mut s, w, h);
+            assert!(!b.can_delete());
+            assert!(b.hits.iter().all(|(_, a)| !matches!(
+                a,
+                A::Delete | A::DeleteCard(_) | A::Select(_) | A::Card(_)
+            )));
+            assert_eq!(s.image_bytes(1024), 0);
+            assert_eq!(b.hit(w / 2., h / 2. + 94.), A::Import);
+            click(&mut b, A::Import);
+            render(&mut b, &mut s, w, h);
+            assert_eq!(b.inputs.len(), 8);
+            b.perform(A::Delete);
+            assert_eq!(b.panel, Panel::Details);
+            b.perform(A::Close);
+            b.perform(A::Theme);
+        }
+    }
+}
+
+#[test]
+fn delete_requires_explicit_confirmation_and_cancel_preserves_edits() {
+    let _pool = Pool::new();
+    let mut s = Scene::new(None, true);
+    for (w, h) in [(820., 600.), (1190., 772.), (1700., 1080.)] {
+        let mut b = browser();
+        let id = b.id();
+        for open in [false, true] {
+            if open {
+                b.perform(A::Open);
+                advance(&mut b, 1100.);
+            }
+            render(&mut b, &mut s, w, h);
+            click(&mut b, A::Delete);
+            assert_eq!(
+                b.panel,
+                Panel::Delete {
+                    index: 3,
+                    from_details: false
+                }
+            );
+            render(&mut b, &mut s, w, h);
+            assert!(b.inputs.is_empty());
+            assert_eq!(b.hit(w * 0.5 + 106., h * 0.5 + 94.), A::ConfirmDelete);
+            b.perform(A::Delete);
+            b.key(36, "", false);
+            b.key(124, "", false);
+            assert_eq!(b.id(), id);
+            assert!(!b.effects.iter().any(|e| matches!(e, Effect::Delete(_))));
+            click(&mut b, A::Close);
+            assert_eq!(b.panel, Panel::None);
+            assert_eq!(b.strip.is_some(), open);
+            assert!(!b.effects.iter().any(|e| matches!(e, Effect::Delete(_))));
+        }
+        b.perform(A::Edit);
+        b.form[1] = "A draft".into();
+        render(&mut b, &mut s, w, h);
+        click(&mut b, A::Delete);
+        assert_eq!(
+            b.panel,
+            Panel::Delete {
+                index: 3,
+                from_details: true
+            }
+        );
+        b.key(53, "", false);
+        assert_eq!(b.panel, Panel::Details);
+        assert_eq!(b.form[1], "A draft");
+        b.perform(A::Close);
+        b.perform(A::Open);
+        assert!(b.viewer.is_some());
+        b.perform(A::Delete);
+        assert_eq!(b.panel, Panel::None);
+        b.perform(A::Back);
+        b.perform(A::Back);
+        b.perform(A::Delete);
+        assert!(b.rewinding());
+        assert_eq!(b.panel, Panel::None);
+    }
+}
+
+#[test]
+fn deleting_a_grid_card_targets_that_roll_only() {
+    let _pool = Pool::new();
+    let mut s = Scene::new(None, true);
+    let mut b = browser();
+    b.perform(A::Grid);
+    b.perform(A::Delete);
+    assert_eq!(b.panel, Panel::None);
+    let before = b.id();
+    render(&mut b, &mut s, 820., 600.);
+    click(&mut b, A::DeleteCard(1));
+    render(&mut b, &mut s, 820., 600.);
+    assert_eq!(b.id(), before);
+    assert_eq!(
+        b.panel,
+        Panel::Delete {
+            index: 1,
+            from_details: false
+        }
+    );
+    click(&mut b, A::ConfirmDelete);
+    assert!(matches!(b.effects.as_slice(), [Effect::Delete(id)] if id=="sample-1"));
+    assert!(b.strip.is_none());
+}
+#[test]
+fn deleted_roll_textures_leave_the_cache_without_dropping_other_rolls() {
+    let _pool = Pool::new();
+    let mut s = Scene::new(None, true);
+    let source = resources().join("photos/0-0.jpg");
+    let other = resources().join("photos/1-0.jpg");
+    s.begin(1190., 772.);
+    s.prepare_preview(&source);
+    s.prepare_preview(&other);
+    s.end();
+    assert!(s.ratio(&source, 1024).is_some() && s.ratio(&other, 1024).is_some());
+    s.forget_roll(&source);
+    assert!(s.ratio(&source, 1024).is_none());
+    assert!(s.ratio(&other, 1024).is_some());
+
+    // A read that finishes after a move should not cover the success message.
+    let mut loading = Scene::new(None, false);
+    let absent = resources().join("moved-roll");
+    loading.begin(820., 600.);
+    loading.prepare_preview(&absent.join("001-preview.jpg"));
+    assert!(loading.end());
+    loading.forget_roll(&absent);
+    loading.begin(820., 600.);
+    assert!(!loading.end());
+    assert!(loading.warning.is_none());
 }
